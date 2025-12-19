@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Obfuscate Selected Text</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 20px; }
+    textarea { width: 100%; height: 340px; font-family: ui-monospace, monospace; font-size: 14px; }
+    .row { display: flex; gap: 16px; flex-wrap: wrap; margin: 10px 0; align-items: center; }
+    button { padding: 10px 14px; cursor: pointer; }
+    label { user-select: none; }
+    .hint { color: #555; font-size: 13px; }
+    .map { background: #f6f6f6; padding: 10px; border-radius: 8px; }
+    code { white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h2>Obfuscate selected text (replace all occurrences)</h2>
+
+  <div class="hint">
+    1) Paste text → 2) highlight a word/phrase → 3) click Obfuscate selection.
+  </div>
+
+  <div class="row">
+    <label><input type="checkbox" id="caseInsensitive"> Case-insensitive</label>
+    <label><input type="checkbox" id="wholeWord"> Whole-word only</label>
+    <label>
+      Mode:
+      <select id="mode">
+        <option value="mask">Mask (████)</option>
+        <option value="token">Token ({REDACTED_1})</option>
+      </select>
+    </label>
+    <button id="btn">Obfuscate selection</button>
+    <button id="undo">Undo</button>
+  </div>
+
+  <textarea id="txt" placeholder="Paste text here..."></textarea>
+
+  <h3>Token map (only for Token mode)</h3>
+  <div class="map"><code id="tokenMap">(none)</code></div>
+
+<script>
+  const txt = document.getElementById("txt");
+  const btn = document.getElementById("btn");
+  const undoBtn = document.getElementById("undo");
+  const caseInsensitive = document.getElementById("caseInsensitive");
+  const wholeWord = document.getElementById("wholeWord");
+  const mode = document.getElementById("mode");
+  const tokenMapEl = document.getElementById("tokenMap");
+
+  const history = [];
+  const tokenMap = new Map(); // selectedText -> token
+  let tokenCounter = 1;
+
+  function escapeRegExp(s) {
+    return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+
+  function getSelectionFromTextarea(el) {
+    const start = el.selectionStart ?? 0;
+    const end = el.selectionEnd ?? 0;
+    return (start !== end) ? el.value.slice(start, end) : "";
+  }
+
+  function renderTokenMap() {
+    if (tokenMap.size === 0) {
+      tokenMapEl.textContent = "(none)";
+      return;
+    }
+    const lines = [];
+    for (const [k, v] of tokenMap.entries()) lines.push(`${v}  <=  ${JSON.stringify(k)}`);
+    tokenMapEl.textContent = lines.join("\n");
+  }
+
+  function makeReplacement(selected) {
+    if (mode.value === "mask") {
+      // same length mask (keeps layout roughly stable)
+      return "█".repeat(selected.length);
+    }
+    // token mode: stable token per unique selected text
+    if (!tokenMap.has(selected)) tokenMap.set(selected, `REDACTED_${tokenCounter++}`);
+    renderTokenMap();
+    return tokenMap.get(selected);
+  }
+
+  btn.addEventListener("click", () => {
+    const selected = getSelectionFromTextarea(txt).trim();
+    if (!selected) {
+      alert("Select a non-empty word/phrase first.");
+      return;
+    }
+
+    history.push({ text: txt.value, tokenMap: new Map(tokenMap) });
+
+    const flags = caseInsensitive.checked ? "gi" : "g";
+    let pattern = escapeRegExp(selected);
+
+    if (wholeWord.checked) {
+      // Basic whole-word matching (best for letters/numbers/_). For complex punctuation, use exact match.
+      pattern = `\\b${pattern}\\b`;
+    }
+
+    const re = new RegExp(pattern, flags);
+    const replacement = makeReplacement(selected);
+
+    txt.value = txt.value.replace(re, replacement);
+  });
+
+  undoBtn.addEventListener("click", () => {
+    if (history.length === 0) return;
+    const state = history.pop();
+    txt.value = state.text;
+    tokenMap.clear();
+    for (const [k, v] of state.tokenMap) tokenMap.set(k, v);
+    renderTokenMap();
+  });
+
+  renderTokenMap();
+</script>
+</body>
+</html>
